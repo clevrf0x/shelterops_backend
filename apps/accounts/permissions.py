@@ -45,8 +45,8 @@ class IsPentester(permissions.BasePermission):
 class IsAdminOrPentesterOrReadOnly(permissions.BasePermission):
     """
     Allow read access to all authenticated users.
-    Allow write access only to Admin (C-Suite, Department Head) and Pentester roles.
-    Project Managers get view-only access.
+    Allow write access only to Admin (C-Suite, Department Head) and non-intern Pentester roles.
+    Project Managers and Interns get view-only access.
     """
 
     def has_permission(self, request, view):
@@ -54,23 +54,19 @@ class IsAdminOrPentesterOrReadOnly(permissions.BasePermission):
             return False
         if request.method in permissions.SAFE_METHODS:
             return True
-        return (
-            request.user.role
-            in [
-                User.Role.C_SUITE,
-                User.Role.DEPARTMENT_HEAD,
-                User.Role.PENTESTER_SENIOR,
-                User.Role.PENTESTER_JUNIOR,
-                User.Role.PENTESTER_INTERN,
-            ]
-            or request.user.role.startswith("PENTESTER")
-        )
+        return request.user.role in [
+            User.Role.C_SUITE,
+            User.Role.DEPARTMENT_HEAD,
+            User.Role.PENTESTER_SENIOR,
+            User.Role.PENTESTER_JUNIOR,
+        ]
 
 
 class IsAdminOrPentesterOrPMOrReadOnly(permissions.BasePermission):
     """
     Allow read access to all authenticated users.
-    Allow write access to Admin (C-Suite, Department Head), Pentester, and Project Manager roles.
+    Allow write access to Admin (C-Suite, Department Head), non-intern Pentester, and Project Manager roles.
+    Interns get view-only access.
     """
 
     def has_permission(self, request, view):
@@ -78,15 +74,10 @@ class IsAdminOrPentesterOrPMOrReadOnly(permissions.BasePermission):
             return False
         if request.method in permissions.SAFE_METHODS:
             return True
-        return (
-            request.user.role
-            in [
-                User.Role.C_SUITE,
-                User.Role.DEPARTMENT_HEAD,
-                User.Role.PROJECT_MANAGER,
-                User.Role.PENTESTER_SENIOR,
-                User.Role.PENTESTER_JUNIOR,
-                User.Role.PENTESTER_INTERN,
-            ]
-            or request.user.role.startswith("PENTESTER")
-        )
+        return request.user.role in [
+            User.Role.C_SUITE,
+            User.Role.DEPARTMENT_HEAD,
+            User.Role.PROJECT_MANAGER,
+            User.Role.PENTESTER_SENIOR,
+            User.Role.PENTESTER_JUNIOR,
+        ]

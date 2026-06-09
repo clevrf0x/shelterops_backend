@@ -9,7 +9,10 @@ from .serializers import (
 )
 from .utils import log_activity, parse_mentions
 from apps.projects.models import Project, ProjectScope
-from apps.accounts.permissions import IsAdminOrPentesterOrReadOnly
+from apps.accounts.permissions import (
+    IsAdminOrPentesterOrReadOnly,
+    IsAdminOrPentesterOrPMOrReadOnly,
+)
 
 
 class ActivityLogListView(generics.ListAPIView):
@@ -55,7 +58,7 @@ class ActivityLogListView(generics.ListAPIView):
 class AttachmentUploadView(generics.CreateAPIView):
     queryset = Attachment.objects.all()
     serializer_class = AttachmentSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsAdminOrPentesterOrPMOrReadOnly]
     parser_classes = [parsers.MultiPartParser, parsers.FormParser]
 
     def perform_create(self, serializer):
@@ -84,7 +87,7 @@ class CommentListCreateView(generics.ListCreateAPIView):
         .all()
     )
     serializer_class = CommentSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsAdminOrPentesterOrPMOrReadOnly]
     parser_classes = [parsers.JSONParser]
 
     def get_queryset(self):
@@ -141,7 +144,7 @@ class CommentListCreateView(generics.ListCreateAPIView):
 class CommentDetailView(generics.RetrieveDestroyAPIView):
     queryset = Comment.objects.select_related("author").prefetch_related("attachments").all()
     serializer_class = CommentSerializer
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsAdminOrPentesterOrPMOrReadOnly]
 
     def get_object(self):
         obj = super().get_object()
