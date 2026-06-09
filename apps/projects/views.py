@@ -324,24 +324,105 @@ def change_scope_status(request, pk):
     return Response(ProjectScopeSerializer(scope).data)
 
 
+def _parse_date(value):
+    from datetime import datetime
+    try:
+        return datetime.strptime(value, "%Y-%m-%d").date() if value else None
+    except (ValueError, TypeError):
+        return None
+
+
 @api_view(["POST"])
 @permission_classes([permissions.IsAuthenticated, IsAdminOrPentesterOrPMOrReadOnly])
 def change_scope_date(request, pk):
     scope = get_object_or_404(ProjectScope, pk=pk)
+    reason = request.data.get("reason", "")
+
+    # Batch mode: update both start_date and end_date at once
+    batch_start = request.data.get("start_date") if "start_date" in request.data else None
+    batch_end = request.data.get("end_date") if "end_date" in request.data else None
+    has_batch = batch_start is not None or batch_end is not None
+
+    if has_batch:
+        parsed_start = _parse_date(batch_start) if batch_start is not None else scope.start_date
+        parsed_end = _parse_date(batch_end) if batch_end is not None else scope.end_date
+        if (batch_start is not None and batch_start and parsed_start is None) or (
+            batch_end is not None and batch_end and parsed_end is None
+        ):
+            return Response({"detail": "Invalid date format. Use YYYY-MM-DD."}, status=status.HTTP_400_BAD_REQUEST)
+
+        old_start = scope.start_date
+        old_end = scope.end_date
+
+        # Calculate delay delta for end_date change
+        delay_hours = Decimal("0.00")
+        if old_end and parsed_end:
+            delta = parsed_end - old_end
+            delay_hours = Decimal(delta.days) * Decimal(24)
+
+        scope.start_date = parsed_start
+        scope.end_date = parsed_end
+        scope.delayed_hours += delay_hours
+        if scope.delayed_hours < 0:
+            scope.delayed_hours = Decimal("0.00")
+        scope.save()
+
+        changed_fields = []
+        if old_start != parsed_start:
+            ScopeDateChangeLog.objects.create(
+                scope=scope,
+                changed_by=request.user,
+                field_changed="start_date",
+                old_value=old_start,
+                new_value=parsed_start,
+                reason=reason,
+                delay_hours_added=Decimal("0.00"),
+            )
+            changed_fields.append(f"start date '{old_start or '—'}' → '{parsed_start or '—'}'")
+        if old_end != parsed_end:
+            ScopeDateChangeLog.objects.create(
+                scope=scope,
+                changed_by=request.user,
+                field_changed="end_date",
+                old_value=old_end,
+                new_value=parsed_end,
+                reason=reason,
+                delay_hours_added=delay_hours,
+            )
+            changed_fields.append(f"end date '{old_end or '—'}' → '{parsed_end or '—'}'")
+
+        description = f"Changed dates of scope '{scope.name}': {', '.join(changed_fields)}. Reason: {reason or 'No reason provided'}."
+        log_activity(
+            actor=request.user,
+            target_type=ActivityLog.TargetType.SCOPE,
+            target_id=scope.id,
+            action=ActivityLog.Action.UPDATED,
+            old_value=str(old_start) if old_start else "(none)" + " / " + str(old_end) if old_end else "(none)",
+            new_value=str(parsed_start) if parsed_start else "(none)" + " / " + str(parsed_end) if parsed_end else "(none)",
+            description=description,
+            related_scope=scope,
+            related_project=scope.project,
+        )
+        notify_scope_stakeholders(
+            scope=scope,
+            notification_type="STATUS_CHANGE",
+            title=f"Scope '{scope.name}' dates changed",
+            message=f"Dates changed. Reason: {reason or 'No reason provided'}.",
+            exclude_user=request.user,
+        )
+        return Response(ProjectScopeSerializer(scope).data)
+
+    # Legacy single-field mode
     field_changed = request.data.get("field_changed")
     new_value = request.data.get("new_value")
-    reason = request.data.get("reason", "")
 
     if field_changed not in ["start_date", "end_date"]:
         return Response({"detail": "field_changed must be start_date or end_date."}, status=status.HTTP_400_BAD_REQUEST)
 
     old_value = getattr(scope, field_changed)
 
-    # Parse new value
-    from datetime import datetime
-    try:
-        parsed_new = datetime.strptime(new_value, "%Y-%m-%d").date() if new_value else None
-    except (ValueError, TypeError):
+    parsed_new = _parse_date(new_value)
+    if new_value and parsed_new is None:
         return Response({"detail": "Invalid date format. Use YYYY-MM-DD."}, status=status.HTTP_400_BAD_REQUEST)
 
     # Calculate delay delta when end_date changes (positive = pushed later, negative = moved earlier)
